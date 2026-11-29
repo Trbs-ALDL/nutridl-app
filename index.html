@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Recuperar mis datos · FitDL</title>
+<style>
+  :root { --bg: #110f0d; --card: #1c1916; --line: #2e2a26; --text: #f2ede6; --muted: #b3aba1; --mint: #c59a6d; --ok: #6fcf97; --warn: #f2c94c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.1rem; margin: 0 0 8px; }
+  p { margin: 0 0 12px; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; margin: 16px 0; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); }
+  .big { font-size: 1.05rem; color: var(--text); }
+  ul { margin: 6px 0 0; padding-left: 20px; color: var(--muted); }
+  button, a.btn { display: block; width: 100%; padding: 15px 16px; margin: 10px 0 0; border-radius: 14px; border: 0; font: inherit; font-weight: 800; text-align: center; text-decoration: none; cursor: pointer; }
+  .main { background: var(--mint); color: #1a1410; }
+  .ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  ol { padding-left: 20px; } ol li { margin: 6px 0; color: var(--muted); } ol b { color: var(--text); }
+  .small { font-size: .85rem; }
+  .opt { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Recuperar mis datos</h1>
+  <p>Esta página solo sirve para sacar lo que tenías apuntado en <b>nutriDL</b> (la dirección antigua) y pasarlo a <b>FitDL</b>. Todo ocurre dentro de tu móvil: tus datos no se envían a ningún sitio.</p>
+
+  <div id="estado" class="card"><p class="big">Buscando tus datos en este móvil…</p></div>
+
+  <div id="pasos" class="card" hidden>
+    <h2>Cómo pasarlos a FitDL (2 pasos)</h2>
+    <ol>
+      <li>Pulsa <b>«Guardar mi copia»</b>. Se descarga un archivo <b>fitdl-copia-rescate-….json</b> (queda en <b>Descargas</b>).</li>
+      <li>Pulsa <b>«Abrir FitDL»</b> y allí <b>«Ya tengo una copia»</b> (o menú del perfil → <b>«Cargar una copia»</b>) y elige ese archivo.</li>
+    </ol>
+    <a class="btn ghost" href="https://trbsaldl.github.io/FitDL/" rel="noopener">Abrir FitDL</a>
+    <p class="small" style="margin-top:12px">Guarda también el archivo en un sitio seguro (Drive, correo a ti mismo…): es tu copia de seguridad.</p>
+  </div>
+</main>
+<script>
+'use strict';
+(function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const leer = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const json = t => { try { return JSON.parse(t); } catch (e) { return null; } };
+  const hoy = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+
+  // Cuánto hay apuntado en un conjunto de perfiles
+  function resumen(profiles) {
+    let comidas = 0, dias = 0, pesos = 0, entrenos = 0, ultimo = '';
+    const nombres = [];
+    for (const p of Object.values(profiles.list || {})) {
+      if (!p || typeof p !== 'object') continue;
+      nombres.push(String(p.name || 'Perfil'));
+      const s = p.state || {};
+      for (const [d, l] of Object.entries(s.diary || {})) if (Array.isArray(l) && l.length) { dias++; comidas += l.length; if (d > ultimo) ultimo = d; }
+      if (Array.isArray(s.weights)) { pesos += s.weights.length; s.weights.forEach(w => { if (w && w.d > ultimo) ultimo = w.d; }); }
+      if (Array.isArray(s.workouts)) { entrenos += s.workouts.length; s.workouts.forEach(w => { if (w && w.d > ultimo) ultimo = w.d; }); }
+    }
+    return { nombres, comidas, dias, pesos, entrenos, ultimo, total: comidas + pesos + entrenos };
+  }
+
+  // Todos los sitios donde la app guardaba los datos
+  const copias = [];
+  const añadir = (origen, profiles, cuando) => {
+    if (!profiles || typeof profiles !== 'object' || !profiles.list || typeof profiles.list !== 'object' || !Object.keys(profiles.list).length) return;
+    const r = resumen(profiles);
+    if (r.total === 0 && copias.some(c => c.r.total > 0)) return; // una copia vacía no aporta nada
+    copias.push({ origen, profiles, cuando, r });
+  };
+  añadir('Tus datos guardados', json(leer('nutridl_profiles')), 'el último día que usaste la app');
+  añadir('Copia de rescate', json(leer('nutridl_profiles_rescate')), 'copia de seguridad interna');
+  const auto = json(leer('nutridl_autobackup'));
+  if (Array.isArray(auto)) auto.forEach(b => { if (b && b.data) añadir('Copia automática', json(b.data), b.t ? new Date(b.t).toLocaleString('es-ES', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : b.d); });
+  // Formato antiguo (una sola persona, antes de los perfiles)
+  const v2 = json(leer('nutridl_v2'));
+  if (v2 && typeof v2 === 'object' && (v2.diary || v2.weights)) añadir('Datos del formato antiguo', { current: 'p_antiguo', list: { p_antiguo: { name: v2.name || 'Mi perfil', created: hoy(), state: v2 } } }, 'formato de un solo perfil');
+
+  const est = $('estado');
+  if (!copias.length) {
+    est.innerHTML = '<h2 class="warn">No hay datos de nutriDL en este navegador</h2>' +
+      '<p>Esta página solo ve lo guardado en <b>este</b> móvil y en <b>este</b> navegador o icono.</p>' +
+      '<ul><li>Ábrela desde el <b>icono antiguo</b> de la app, si lo tienes.</li><li>Si la usabas en otro navegador (Chrome, Safari, Samsung…), abre esta misma dirección en ese navegador.</li><li>Si apuntaste cosas en FitDL (la dirección nueva), allí tienes <b>menú del perfil → «Copias automáticas»</b>.</li></ul>';
+    return;
+  }
+  // La mejor: la que más cosas tiene apuntadas; si empatan, la más reciente (la primera de la lista)
+  copias.forEach((c, i) => { c.i = i; });
+  const mejor = copias.slice().sort((a, b) => b.r.total - a.r.total || a.i - b.i)[0];
+
+  const fecha = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }) : '—';
+  const ficha = c => `<b>${esc(c.r.nombres.join(', '))}</b> · ${c.r.comidas} alimentos en ${c.r.dias} días · ${c.r.pesos} pesos · ${c.r.entrenos} entrenos · hasta el <b>${fecha(c.r.ultimo)}</b>`;
+  const descargar = c => {
+    const data = { app: 'nutridl', v: 1, exported: new Date().toISOString(), rescate: c.origen, profiles: c.profiles };
+    const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'fitdl-copia-rescate-' + hoy() + (c === mejor ? '' : '-' + (c.i + 1)) + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
+
+  est.innerHTML = '<h2 class="ok">¡Tus datos están aquí!</h2>' +
+    `<p class="big">${ficha(mejor)}</p><p class="small">De: ${esc(mejor.origen)} (${esc(mejor.cuando)}).</p>` +
+    '<button id="guardar" class="main">Guardar mi copia</button>' +
+    (copias.length > 1 ? '<div class="opt"><p class="small">Otras copias encontradas en este móvil (por si acaso):</p>' + copias.filter(c => c !== mejor).map(c => `<p class="small">${esc(c.origen)} · ${esc(c.cuando)}<br>${ficha(c)}</p><button class="ghost" data-i="${c.i}">Guardar esta copia también</button>`).join('') + '</div>' : '');
+  $('guardar').addEventListener('click', () => { descargar(mejor); $('pasos').hidden = false; $('pasos').scrollIntoView({ behavior: 'smooth' }); });
+  est.querySelectorAll('button[data-i]').forEach(b => b.addEventListener('click', () => descargar(copias[+b.dataset.i])));
+})();
+
+// El «service worker» de la app antigua podía seguir enseñando la versión guardada: se retira para que se vea esta página
+if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(() => { });
+</script>
+</body>
+</html>
